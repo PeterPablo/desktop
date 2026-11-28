@@ -62,6 +62,22 @@ jobs:
         run: |
           python "${{ inputs.CRAFT_MASTER_LOCATION }}/CraftMaster.py" --config "${{ inputs.CRAFT_MASTER_CONFIG }}" --target ${{ inputs.CRAFT_TARGET }} -c --options nextcloud-client.srcDir=${{ github.workspace }} --options nextcloud-client.buildFileProviderModule=${{ inputs.buildFileProviderModule }} nextcloud-client
 
+      - name: Package the built app (fork only)
+        run: |
+          set -x
+          find "${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}" -maxdepth 5 -iname "nextcloud*.app" -print
+          APP=$(find "${{ github.workspace }}/${{ inputs.CRAFT_TARGET }}" -maxdepth 5 -iname "nextcloud*.app" -print -quit)
+          test -n "$APP" || { echo "::error::no app bundle found"; exit 1; }
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "${{ github.workspace }}/nextcloud-fork.zip"
+          ls -lh "${{ github.workspace }}/nextcloud-fork.zip"
+
+      - name: Upload the app bundle (fork only)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nextcloud-app-macos
+          path: ${{ github.workspace }}/nextcloud-fork.zip
+          retention-days: 5
+
       - name: Cache Craft directories containing the built client
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

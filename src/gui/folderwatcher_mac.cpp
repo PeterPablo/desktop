@@ -114,13 +114,32 @@ void FolderWatcherPrivate::startWatching()
 
 QStringList FolderWatcherPrivate::addCoalescedPaths(const QStringList &paths) const
 {
+    // Walk the subtree of every reported directory, but never descend into (or report)
+    // directories that are excluded from sync: they would be dropped later anyway, and
+    // walking e.g. a renamed cache directory with hundreds of thousands of entries on the
+    // GUI thread is exactly what freezes the client.
+    // A QSet is used for de-duplication; QStringList::contains() is O(n) per entry.
+    QSet<QString> seen(paths.begin(), paths.end());
     QStringList coalescedPaths;
     for (const auto &eventPath : paths) {
-        if (QDir(eventPath).exists()) {
-            QDirIterator it(eventPath, QDir::AllDirs | QDir::NoDotAndDotDot | QDir::Files, QDirIterator::Subdirectories);
+        if (_parent->isPathExcluded(eventPath) || !QDir(eventPath).exists()) {
+            continue;
+        }
+        QStringList pending{eventPath};
+        while (!pending.isEmpty()) {
+            const QString dirPath = pending.takeLast();
+            QDirIterator it(dirPath, QDir::AllDirs | QDir::NoDotAndDotDot | QDir::Files);
             while (it.hasNext()) {
                 const auto path = it.next();
-                if (!paths.contains(path)) {
+                if (_parent->isPathExcluded(path)) {
+                    continue;
+                }
+                const auto info = it.fileInfo();
+                if (info.isDir() && !info.isSymLink()) {
+                    pending.append(path);
+                }
+                if (!seen.contains(path)) {
+                    seen.insert(path);
                     coalescedPaths.append(path);
                 }
             }
@@ -137,15 +156,10 @@ void FolderWatcherPrivate::doNotifyParent(const QStringList &paths)
 
 void FolderWatcherPrivate::notifyAll()
 {
-    QDirIterator dirIterator(_folder, QDirIterator::Subdirectories);
-    QStringList allPaths;
-
-    while(dirIterator.hasNext()) {
-        const auto dirEntry = dirIterator.next();
-        allPaths.append(dirEntry);
-    }
-
-    _parent->changeDetected(allPaths);
+    // Enumerating the whole tree here blocks the main thread long enough for
+    // more events to be dropped. Request a full local discovery instead.
+    qCInfo(lcFolderWatcher) << "Events were dropped, requesting full local discovery of" << _folder;
+    Q_EMIT _parent->lostChanges();
 }
 
 

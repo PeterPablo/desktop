@@ -65,9 +65,19 @@ void FolderWatcher::init(const QString &root)
     _timer.start();
 }
 
+void FolderWatcher::setPathIgnoredCallback(std::function<bool(const QString &)> callback)
+{
+    _pathIgnoredCallback = std::move(callback);
+}
+
+bool FolderWatcher::isPathExcluded(const QString &path) const
+{
+    return _pathIgnoredCallback && _pathIgnoredCallback(path);
+}
+
 bool FolderWatcher::pathIsIgnored(const QString &path) const
 {
-    return path.isEmpty();
+    return path.isEmpty() || isPathExcluded(path);
 }
 
 bool FolderWatcher::isReliable() const
@@ -200,6 +210,13 @@ int FolderWatcher::testLinuxWatchCount() const
     return _d->testWatchCount();
 #else
     return -1;
+#endif
+}
+
+void FolderWatcher::testMacSimulateDroppedEvents()
+{
+#ifdef Q_OS_MACOS
+    _d->notifyAll();
 #endif
 }
 

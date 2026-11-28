@@ -21,6 +21,8 @@
 #include <QDir>
 #include <QTimer>
 
+#include <functional>
+
 namespace OCC {
 
 Q_DECLARE_LOGGING_CATEGORY(lcFolderWatcher)
@@ -53,6 +55,18 @@ public:
     void init(const QString &root);
 
     /**
+     * Optional predicate telling the watcher that a path is excluded from sync.
+     *
+     * Paths for which it returns true are dropped as early as possible (before any log
+     * line, database lookup or signal), and platform backends use it to avoid walking
+     * excluded directories. Must be cheap and only be used from the GUI thread.
+     */
+    void setPathIgnoredCallback(std::function<bool(const QString &)> callback);
+
+    /** True if the path is excluded according to setPathIgnoredCallback(). */
+    [[nodiscard]] bool isPathExcluded(const QString &path) const;
+
+    /**
      * Returns false if the folder watcher can't be trusted to capture all
      * notifications.
      *
@@ -80,6 +94,9 @@ public:
 
     /// For testing linux behavior only
     [[nodiscard]] int testLinuxWatchCount() const;
+
+    /// For testing on macOS: behave as if the OS reported dropped events.
+    void testMacSimulateDroppedEvents();
 
     void slotLockFileDetectedExternally(const QString &lockFile);
 
@@ -146,6 +163,8 @@ private:
 
     /* Check if the path should be ignored by the FolderWatcher. */
     [[nodiscard]] bool pathIsIgnored(const QString &path) const;
+
+    std::function<bool(const QString &)> _pathIgnoredCallback;
 
     /** Path of the expected test notification */
     QString _testNotificationPath;
